@@ -1,11 +1,11 @@
 """
 ingestion/connectors/csv_connector.py
 
-CSV file connector — implements BaseConnector for flat file sources.
+CSV file connector implements BaseConnector for flat file sources.
 
 This is the demo connector used with the aviation dataset.
 The same interface pattern applies to API connectors, database connectors,
-and cloud storage connectors — swap the connector class in sources.yaml,
+and cloud storage connectors swap the connector class in sources.yaml,
 the pipeline layer never changes.
 """
 
@@ -39,7 +39,7 @@ class CsvConnector(BaseConnector):
     def get_schema_version(self) -> str:
         """
         Generates a schema fingerprint from column names and dtypes.
-        If the source file's structure changes, this version changes —
+        If the source file's structure changes, this version changes
         triggering a schema registry alert without manual monitoring.
         """
         try:
