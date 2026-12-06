@@ -8,35 +8,37 @@ version: 2
 
 sources:
   - name: raw_aviation
-    description: "Raw aviation operations data, ingested by the platform pipeline before transformation."
+    description: "Aviation data that passed its contract. dbt reads only data/validated/; a failed batch is in data/quarantine/ and cannot reach a model."
     meta:
-      external_location: "../data/demo/{name}.csv"
+      external_location: "../data/validated/{name}/latest.parquet"
     tables:
       - name: aviation_operations
-        description: "Flight-level operations data — one row per flight, including delay metrics and status."
+        description: "Flight-level operations data, one row per flight, including delay metrics and status."
+        meta:
+          external_location: "../data/validated/aviation_ops/latest.parquet"
         columns:
           - name: flight_id
             description: "Unique flight identifier — composite of flight number and date."
             tests:
               - unique:
                   config:
-                    severity: warn
+                    severity: error
               - not_null:
                   config:
-                    severity: warn
+                    severity: error
           - name: route_id
             description: "Origin-destination pair in 'XXX-YYY' format. Note: differs from routes master format."
             tests:
               - not_null:
                   config:
-                    severity: warn
+                    severity: error
           - name: flight_status
             description: "Current operational status of the flight."
             tests:
               - accepted_values:
                   values: ['on_time', 'delayed', 'cancelled', 'diverted']
                   config:
-                    severity: warn
+                    severity: error
           - name: departure_delay_minutes
             description: "Minutes of departure delay. Negative means early departure."
 

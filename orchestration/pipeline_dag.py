@@ -3,29 +3,37 @@ pipeline_dag.py
 
 Prefect flow definitions for the full platform pipeline.
 
-Each stage is a separate task — independently retryable, independently logged.
-A failure in validation does not kill ingestion results.
-A failure in one source does not kill other sources.
+Each stage is a separate task, independently logged.
+A failure in one source does not stop the other sources from being staged,
+but it does fail the run: the process exits 1, the failed batch is in
+data/quarantine/, and nothing from it reaches data/validated/ or dbt.
 
-This is production pipeline discipline: fail loudly, fail specifically,
-recover precisely.
+Exit code is the contract with whatever schedules this (Container Apps Jobs
+in the cloud, see ADR-007): 0 means every source passed, 1 means look at
+data/quarantine/ and observability/health_log.jsonl.
 
 Run locally:
     python orchestration/pipeline_dag.py --source all --mode demo
 """
 
 import argparse
+import json
 import logging
-from datetime import datetime
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
 from prefect import flow, task, get_run_logger
 from prefect.task_runners import ConcurrentTaskRunner
 
-from ingestion.multi_source_loader import run_ingestion, merge_results
+from ingestion.multi_source_loader import run_ingestion
+from orchestration.staging import stage_results, StageSummary
 from validation.data_contracts import DataContractEngine
 from observability.lineage import LineageTracker
 from observability.monitors import PipelineMonitor
 
 logging.basicConfig(level=logging.INFO)
+
+HEALTH_LOG_PATH = Path(__file__).resolve().parent.parent / "observability" / "health_log.jsonl"
 
 
 # ── Tasks ──────────────────────────────────────────────────────────────────────
@@ -48,38 +56,31 @@ def task_validate(ingestion_results: dict):
     contract_results = {}
 
     for source_id, result in ingestion_results.items():
-        if not result.success or result.data.empty:
-            logger.warning(f"[{source_id}] Skipping validation — ingestion did not succeed")
+        if not result.success:
+            logger.error(f"[{source_id}] Not validated: ingestion failed ({'; '.join(result.errors)[:200]})")
             continue
         contract_result = engine.validate(source_id, result.data)
         contract_results[source_id] = contract_result
         if not contract_result.passed:
             logger.error(
-                f"[{source_id}] Contract FAILED — "
+                f"[{source_id}] Contract FAILED: "
                 f"{contract_result.error_count} errors, {contract_result.warning_count} warnings"
             )
 
     return contract_results
 
 
-@task(name="merge-and-stage")
-def task_merge(ingestion_results: dict, contract_results: dict):
+@task(name="stage-validated-and-quarantine")
+def task_stage(ingestion_results: dict, contract_results: dict, run_id: str) -> StageSummary:
     logger = get_run_logger()
-
-    # Only merge sources that passed contract validation
-    clean_sources = {
-        sid: result
-        for sid, result in ingestion_results.items()
-        if sid in contract_results and contract_results[sid].passed
-    }
-
-    if not clean_sources:
-        logger.error("No sources passed contract validation — pipeline halted at merge stage")
-        return None
-
-    merged = merge_results(clean_sources)
-    logger.info(f"Merged {len(merged):,} records from {len(clean_sources)} validated sources")
-    return merged
+    summary = stage_results(ingestion_results, contract_results, run_id)
+    if summary.validated:
+        logger.info(f"Validated, visible to dbt: {summary.validated}")
+    if summary.quarantined:
+        logger.error(f"Quarantined, withheld from dbt: {summary.quarantined} (see data/quarantine/)")
+    if summary.ingestion_failed:
+        logger.error(f"Ingestion failed, nothing staged: {summary.ingestion_failed}")
+    return summary
 
 
 @task(name="record-lineage")
@@ -98,9 +99,13 @@ def task_record_lineage(ingestion_results: dict, contract_results: dict, run_id:
 
 
 @task(name="run-monitors")
-def task_monitor(ingestion_results: dict, contract_results: dict):
+def task_monitor(ingestion_results: dict, contract_results: dict, run_id: str):
     monitor = PipelineMonitor()
-    monitor.evaluate(ingestion_results, contract_results)
+    report = monitor.evaluate(ingestion_results, contract_results, run_id=run_id)
+    HEALTH_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with open(HEALTH_LOG_PATH, "a", encoding="utf-8") as f:
+        f.write(json.dumps(report.to_dict()) + "\n")
+    return report
 
 
 # ── Flow ───────────────────────────────────────────────────────────────────────
@@ -108,28 +113,37 @@ def task_monitor(ingestion_results: dict, contract_results: dict):
 @flow(
     name="unified-data-platform-pipeline",
     task_runner=ConcurrentTaskRunner(),
-    description="Full ingestion → validation → merge → lineage → monitoring pipeline",
+    description="Ingestion, contracts, staging gate, lineage, monitoring",
 )
 def run_pipeline(
     source_ids: list[str] | None = None,
     mode: str = "production",
 ):
     logger = get_run_logger()
-    run_id = f"run_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}"
-    logger.info(f"Pipeline started: run_id={run_id} · mode={mode} · sources={source_ids or 'all'}")
+    run_id = f"run_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
+    logger.info(f"Pipeline started: run_id={run_id} mode={mode} sources={source_ids or 'all'}")
 
     ingestion_results = task_ingest(source_ids)
     contract_results = task_validate(ingestion_results)
-    merged_data = task_merge(ingestion_results, contract_results)
+    summary = task_stage(ingestion_results, contract_results, run_id)
     task_record_lineage(ingestion_results, contract_results, run_id)
-    task_monitor(ingestion_results, contract_results)
+    task_monitor(ingestion_results, contract_results, run_id)
 
-    logger.info(f"Pipeline complete: run_id={run_id}")
+    if summary.success:
+        logger.info(f"Pipeline complete: run_id={run_id}, all {len(summary.validated)} sources validated")
+    else:
+        logger.error(
+            f"Pipeline FAILED: run_id={run_id}, quarantined={summary.quarantined}, "
+            f"ingestion_failed={summary.ingestion_failed}"
+        )
     return {
         "run_id": run_id,
+        "success": summary.success,
+        "exit_code": summary.exit_code,
         "sources_ingested": len(ingestion_results),
-        "sources_validated": len(contract_results),
-        "merge_successful": merged_data is not None,
+        "validated": summary.validated,
+        "quarantined": summary.quarantined,
+        "ingestion_failed": summary.ingestion_failed,
     }
 
 
@@ -145,4 +159,5 @@ if __name__ == "__main__":
         source_ids=args.source if args.source != ["all"] else None,
         mode=args.mode,
     )
-    print(f"\nPipeline result: {result}")
+    print(f"\nPipeline result: {json.dumps(result, indent=2)}")
+    sys.exit(result["exit_code"])

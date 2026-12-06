@@ -44,3 +44,6 @@ Thumbs.db
 data/raw/
 probe_output*/
 *.duckdb
+data/validated/
+data/quarantine/
+observability/health_log.jsonl

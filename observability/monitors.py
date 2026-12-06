@@ -11,7 +11,7 @@ the pipeline to any specific notification tool.
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ class PipelineMonitor:
 
         report = PipelineHealthReport(
             run_id=run_id,
-            evaluated_at=datetime.utcnow(),
+            evaluated_at=datetime.now(timezone.utc),
             total_sources=len(ingestion_results),
             ingestion_failures=ingestion_failures,
             contract_failures=contract_failures,

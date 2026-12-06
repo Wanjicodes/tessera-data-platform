@@ -13,7 +13,7 @@ to its source, its transformation, and the validation state at each step.
 import json
 import logging
 from dataclasses import dataclass, field, asdict
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ class LineageRecord:
     contract_passed: bool
     schema_version: str
     ingested_at: datetime
-    recorded_at: datetime = field(default_factory=datetime.utcnow)
+    recorded_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def to_dict(self) -> dict:
         d = asdict(self)

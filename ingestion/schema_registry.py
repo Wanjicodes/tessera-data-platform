@@ -1,7 +1,7 @@
 """
 ingestion/schema_registry.py
 
-Schema registry — tracks source schema versions across pipeline runs.
+Schema registry tracks source schema versions across pipeline runs.
 
 When a source schema changes (columns added, renamed, or removed),
 the registry detects the drift and logs it before it can silently
@@ -14,7 +14,7 @@ service (e.g. Confluent Schema Registry for event-driven pipelines).
 
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -27,7 +27,7 @@ class SchemaRegistry:
     """
     Stores the last-known schema version per source and flags changes.
 
-    A schema change is not necessarily an error — sources change.
+    A schema change is not necessarily an error, sources change.
     But a silent schema change that breaks a pipeline is a failure.
     The registry makes schema changes loud, not silent.
     """
@@ -67,8 +67,8 @@ class SchemaRegistry:
             # First time seeing this source
             self._store[source_id] = {
                 "version": current_version,
-                "first_seen": datetime.utcnow().isoformat(),
-                "last_seen": datetime.utcnow().isoformat(),
+                "first_seen": datetime.now(timezone.utc).isoformat(),
+                "last_seen": datetime.now(timezone.utc).isoformat(),
                 "change_history": [],
             }
             self._save()
@@ -84,7 +84,7 @@ class SchemaRegistry:
         previous_version = existing["version"]
 
         if current_version == previous_version:
-            self._store[source_id]["last_seen"] = datetime.utcnow().isoformat()
+            self._store[source_id]["last_seen"] = datetime.now(timezone.utc).isoformat()
             self._save()
             return {
                 "source_id": source_id,
@@ -95,7 +95,7 @@ class SchemaRegistry:
             }
 
         # Schema changed
-        changed_at = datetime.utcnow().isoformat()
+        changed_at = datetime.now(timezone.utc).isoformat()
         self._store[source_id]["change_history"].append({
             "from_version": previous_version,
             "to_version": current_version,
