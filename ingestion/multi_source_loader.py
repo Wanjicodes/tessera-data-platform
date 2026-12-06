@@ -2,7 +2,7 @@
 multi_source_loader.py
 
 Orchestrates ingestion across multiple sources in parallel.
-Sources are defined in config/sources.yaml — adding a new source
+Sources are defined in config/sources.yaml, adding a new source
 requires no code changes, only a config entry and a connector class.
 """
 
@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import Optional
 
 from ingestion.base_connector import BaseConnector, IngestionResult
+from ingestion.snapshots import SnapshotStore
+
+RAW_ROOT = Path(__file__).resolve().parent.parent / "data" / "raw"
 
 logger = logging.getLogger(__name__)
 
@@ -57,11 +60,12 @@ def run_ingestion(
         raise ValueError("No sources matched. Check config/sources.yaml.")
 
     results: dict[str, IngestionResult] = {}
+    store = SnapshotStore(RAW_ROOT)
 
     def _run_single(source_id: str, source_config: dict) -> tuple[str, IngestionResult]:
         connector_class = resolve_connector(source_config["connector"])
         connector = connector_class(source_id=source_id, config=source_config)
-        return source_id, connector.run()
+        return source_id, connector.run(store)
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {

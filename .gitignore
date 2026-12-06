@@ -39,3 +39,8 @@ Thumbs.db
 
 # Prefect
 .prefect/
+
+# Raw snapshots and probe output are data, never committed
+data/raw/
+probe_output*/
+*.duckdb

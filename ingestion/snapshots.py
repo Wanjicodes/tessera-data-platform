@@ -4,17 +4,17 @@ ingestion/snapshots.py
 Raw snapshots: the system of record for everything tessera ingests.
 
 A snapshot is the bytes a publisher sent, saved before anything reads them,
-together with enough meta data to say exactly how they were obtained. Parsing happends afterwords
+together with enough meta data to say exactly how they were obtained. Parsing happens afterwords
 and is a pure function of the snapshot, so any old snapshot can be replayed through today's parser.
 
-See ADR-008 (raw snaphots as the system of record).
+See ADR-008 (raw snapshots as the system of record).
 
-Status: dataclasses and exceptions are complete. SnapshotStore methods are stubs;
-implement them to make tests/test_snapshots.py pass.
+Status: complete. Covered by tests/test_snapshots.py.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -63,9 +63,13 @@ def make_snapshot_id(retrieved_at: datetime, content_sha256: str) -> str:
     return f"{retrieved_at:%Y%m%dT%H%M%SZ}-{content_sha256[:12]}"
 
 
-class SnapshotExistsError(Exception): 
+class SnapshotExistsError(Exception):
     """Raised on any attempt to write over an existing snapshot."""
-   
+
+
+class SnapshotIntegrityError(Exception):
+    """Raised when a body on disk no longer matches the hash recorded in its meta."""
+
 
 class SnapshotStore:
     """
@@ -82,27 +86,73 @@ class SnapshotStore:
     methods arrives in week A3; keep every path decision inside this class.
     """
 
+    BODY_SUFFIX = ".body"
+    META_SUFFIX = ".meta.json"
+
     def __init__(self, root: Path):
         self.root = Path(root)
 
+    # -- paths -----------------------------------------------------------
+
     def path_for(self, source_id: str, snapshot_id: str) -> Path:
         """Directory plus stem for a snapshot; callers add .body or .meta.json."""
-        raise NotImplementedError  # TODO(tali): derive YYYY/MM from the snapshot_id prefix
+        year, month = snapshot_id[0:4], snapshot_id[4:6]
+        if not (year.isdigit() and month.isdigit()):
+            raise ValueError(f"snapshot_id does not start with a YYYYMM timestamp: {snapshot_id!r}")
+        return self.root / source_id / year / month / snapshot_id
+
+    def _body_path(self, source_id: str, snapshot_id: str) -> Path:
+        stem = self.path_for(source_id, snapshot_id)
+        return stem.with_name(stem.name + self.BODY_SUFFIX)
+
+    def _meta_path(self, source_id: str, snapshot_id: str) -> Path:
+        stem = self.path_for(source_id, snapshot_id)
+        return stem.with_name(stem.name + self.META_SUFFIX)
+
+    # -- operations ------------------------------------------------------
 
     def write(self, snap: RawSnapshot) -> Path:
         """
         Write-once. Returns the body path.
         Raises SnapshotExistsError if either file already exists. Never overwrites.
         """
-        raise NotImplementedError  # TODO(tali)
+        body_path = self._body_path(snap.source_id, snap.snapshot_id)
+        meta_path = self._meta_path(snap.source_id, snap.snapshot_id)
+        if body_path.exists() or meta_path.exists():
+            raise SnapshotExistsError(f"{snap.source_id}/{snap.snapshot_id}")
+
+        body_path.parent.mkdir(parents=True, exist_ok=True)
+        # 'xb' refuses to open an existing file, so two writers racing for the
+        # same id cannot both succeed even if the exists() check above passed.
+        with open(body_path, "xb") as f:
+            f.write(snap.body)
+        with open(meta_path, "x", encoding="utf-8") as f:
+            json.dump(snap.meta(), f, indent=2, sort_keys=True)
+        return body_path
 
     def read(self, source_id: str, snapshot_id: str) -> RawSnapshot:
         """Rebuild a RawSnapshot from disk. Verifies the body hash matches the meta."""
-        raise NotImplementedError  # TODO(tali)
+        body_path = self._body_path(source_id, snapshot_id)
+        meta_path = self._meta_path(source_id, snapshot_id)
+        if not meta_path.exists():
+            raise FileNotFoundError(f"incomplete or missing snapshot: {source_id}/{snapshot_id}")
+
+        meta = _meta_from_json(meta_path.read_text(encoding="utf-8"))
+        body = body_path.read_bytes()
+        actual = hashlib.sha256(body).hexdigest()
+        if actual != meta["content_sha256"]:
+            raise SnapshotIntegrityError(
+                f"{source_id}/{snapshot_id}: body sha256 {actual[:12]} does not match "
+                f"recorded {meta['content_sha256'][:12]}"
+            )
+        return RawSnapshot(body=body, **meta)
 
     def exists(self, source_id: str, snapshot_id: str) -> bool:
         """True only when both body and meta are present."""
-        raise NotImplementedError  # TODO(tali)
+        return (
+            self._body_path(source_id, snapshot_id).exists()
+            and self._meta_path(source_id, snapshot_id).exists()
+        )
 
 
 def _meta_from_json(text: str) -> dict:
