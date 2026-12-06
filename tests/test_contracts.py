@@ -16,14 +16,20 @@ from validation.data_contracts import DataContractEngine, ContractResult
 
 MOCK_CONTRACTS = {
     "contracts": {
-        "test_source": [
-            {"rule": "not_null", "column": "flight_id", "severity": "error"},
-            {"rule": "unique", "column": "flight_id", "severity": "error"},
-            {"rule": "accepted_values", "column": "status",
-             "values": ["on_time", "delayed", "cancelled"], "severity": "error"},
-            {"rule": "min_value", "column": "delay_minutes", "value": 0, "severity": "warning"},
-            {"rule": "not_empty", "min_rows": 2, "severity": "error"},
-        ]
+        "test_source": {
+            "owner": "test-owner",
+            "licence": "test-licence",
+            "attribution": "test",
+            "api_version": "test-1",
+            "rules": [
+                {"rule": "not_null", "column": "flight_id", "severity": "error"},
+                {"rule": "unique", "column": "flight_id", "severity": "error"},
+                {"rule": "accepted_values", "column": "status",
+                 "values": ["on_time", "delayed", "cancelled"], "severity": "error"},
+                {"rule": "min_value", "column": "delay_minutes", "value": 0, "severity": "warning"},
+                {"rule": "not_empty", "min_rows": 2, "severity": "error"},
+            ],
+        }
     }
 }
 
@@ -95,10 +101,11 @@ def test_empty_dataframe_fails_not_empty_rule(engine):
     assert result.passed is False
 
 
-def test_unknown_source_returns_passed_with_warning(engine):
+def test_unknown_source_is_blocked(engine):
     df = pd.DataFrame({"col": [1, 2, 3]})
     result = engine.validate("nonexistent_source", df)
-    assert result.passed is True  # No contract = no failure, but logs a warning
+    assert result.passed is False  # no contract = blocked; the engine fails closed
+    assert result.violations[0].rule_name == "no_contract"
 
 
 def test_contract_result_summary_string(engine, clean_df):
