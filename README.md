@@ -2,7 +2,7 @@
 
 > _Where fragmented data sources become a coherent picture._
 
-Built by **Wanjiru Ndung'u** · Data Engineer  
+Built by **Wanjiru Ndung'u** · Decision science and data engineering  
 [LinkedIn](https://www.linkedin.com/in/junewanjirundungu/) · [GitHub](https://github.com/Wanjicodes)
 
 ---
@@ -14,6 +14,20 @@ A tessera is a single tile in a mosaic. On its own it tells you nothing. Assembl
 That is the problem this platform solves. Enterprise data does not arrive whole. It arrives as fragments from systems that do not agree with each other, with conflicting definitions and inconsistent shapes. The work is not analysis. The work is assembly.
 
 `tessera` is a reference architecture for that assembly. It takes fragmented source data and produces something coherent enough to make decisions from.
+
+
+## Two tracks
+
+**Demo, on `main`.** Synthetic aviation data: two sources that deliberately disagree, so the whole pipeline runs locally.
+
+**Live, on [`tessera-live`](https://github.com/Wanjicodes/tessera-data-platform/tree/tessera-live).** The same architecture pointed at real public data, built in the open. So far:
+
+- A World Bank Indicators API connector, with the API version pinned.
+- Raw snapshots as the system of record. The bytes a publisher sent are saved before anything reads them, so any old response can be replayed through today's parser.
+- Contracts that fail closed. A source with no contract, owner or licence is blocked.
+- A staging gate. Failed batches go to quarantine with a machine-readable reason, and dbt reads only validated data.
+
+<!-- Next on this track: [say what comes next], then delete this comment. -->
 
 
 ## Lineage
@@ -132,8 +146,6 @@ These exist because the design choices matter as much as the code. If you are re
 
 ## About
 
-I am a Data Engineer based in Dubai. I build the systems that sit underneath enterprise analytics. This platform reflects how I think about that work fragmented data as the central problem, governance as the central solution, layers that each do one thing.
-
-If you are hiring for senior data engineering or analytics engineering roles where the data environment is genuinely complex, I would like to talk.
+I build forecasts and measurement that commercial leaders use to decide, and the data systems underneath them. This platform is that lower layer: fragmented data as the central problem, governance as the central solution, layers that each do one thing.
 
 [LinkedIn](https://www.linkedin.com/in/junewanjirundungu/) · [GitHub](https://github.com/Wanjicodes)
