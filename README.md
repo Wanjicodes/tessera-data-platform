@@ -16,20 +16,6 @@ That is the problem this platform solves. Enterprise data does not arrive whole.
 `tessera` is a reference architecture for that assembly. It takes fragmented source data and produces something coherent enough to make decisions from.
 
 
-## Two tracks
-
-**Demo, on `main`.** Synthetic aviation data: two sources that deliberately disagree, so the whole pipeline runs locally.
-
-**Live, on [`tessera-live`](https://github.com/Wanjicodes/tessera-data-platform/tree/tessera-live).** The same architecture pointed at real public data, built in the open. So far:
-
-- A World Bank Indicators API connector, with the API version pinned.
-- Raw snapshots as the system of record. The bytes a publisher sent are saved before anything reads them, so any old response can be replayed through today's parser.
-- Contracts that fail closed. A source with no contract, owner or licence is blocked.
-- A staging gate. Failed batches go to quarantine with a machine-readable reason, and dbt reads only validated data.
-
-<!-- Next on this track: [say what comes next], then delete this comment. -->
-
-
 ## Lineage
 
 ![dbt lineage graph](docs/images/lineage-graph.png)
